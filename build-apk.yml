@@ -1,0 +1,59 @@
+name: Build rider APK
+on:
+  workflow_dispatch:
+  push:
+    paths: ['index.html', '.github/workflows/build-apk.yml']
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - name: Create setup files
+        run: |
+          cat > package.json <<'END'
+          {
+            "name": "townrun-rider",
+            "version": "1.0.0",
+            "private": true,
+            "dependencies": {
+              "@capacitor/android": "^7.0.0",
+              "@capacitor/core": "^7.0.0",
+              "@capacitor/local-notifications": "^7.0.0",
+              "@capacitor-community/background-geolocation": "^1.2.0"
+            },
+            "devDependencies": { "@capacitor/cli": "^7.0.0" }
+          }
+          END
+          cat > capacitor.config.json <<'END'
+          {
+            "appId": "com.townrun.rider",
+            "appName": "TownRun Rider",
+            "webDir": "www",
+            "android": { "useLegacyBridge": true },
+            "plugins": { "CapacitorHttp": { "enabled": true } }
+          }
+          END
+          cat > setup.js <<'END'
+          const fs=require('fs'),f='android/app/src/main/AndroidManifest.xml';
+          let x=fs.readFileSync(f,'utf8');
+          for(const p of ['ACCESS_COARSE_LOCATION','ACCESS_FINE_LOCATION','FOREGROUND_SERVICE','FOREGROUND_SERVICE_LOCATION','POST_NOTIFICATIONS']){
+            const n='android.permission.'+p+'"';
+            if(!x.includes(n))x=x.replace('</manifest>','    <uses-permission android:name="'+n+' />\n</manifest>');
+          }
+          fs.writeFileSync(f,x);
+          END
+      - run: npm install
+      - run: mkdir www && cp index.html www/
+      - run: npx cap add android
+      - run: node setup.js
+      - run: npx cap sync android
+      - run: chmod +x gradlew && ./gradlew assembleDebug
+        working-directory: android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: townrun-rider-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
